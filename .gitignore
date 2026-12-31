@@ -1,0 +1,10 @@
+_build_deps/
+android/.gradle/
+android/build/
+android/build_cli/
+android/app/build/
+android/local.properties
+*.keystore
+*.jks
+__pycache__/
+.DS_Store
