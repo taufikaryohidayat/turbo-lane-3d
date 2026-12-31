@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -17,11 +18,13 @@ import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.MimeTypeMap;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.TextView;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -38,16 +41,32 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Keep screen on during gameplay
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        hideSystemBars();
+        try {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } catch (Throwable ignored) {
+        }
 
-        webView = new WebView(this);
+        try {
+            webView = new WebView(this);
+        } catch (Throwable t) {
+            showFallbackError("WebView tidak tersedia di perangkat ini.\n" + t.getMessage());
+            return;
+        }
+
         webView.setBackgroundColor(Color.parseColor("#0e1424"));
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         webView.setHorizontalScrollBarEnabled(false);
         webView.setVerticalScrollBarEnabled(false);
         setContentView(webView);
+
+        // Call hideSystemBars safely AFTER setContentView() so DecorView is attached
+        try {
+            View decor = getWindow().getDecorView();
+            if (decor != null) {
+                decor.post(this::hideSystemBars);
+            }
+        } catch (Throwable ignored) {
+        }
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -69,7 +88,7 @@ public class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                Uri uri = request.getUrl();
+                Uri uri = request != null ? request.getUrl() : null;
                 if (uri != null && VIRTUAL_HOST.equals(uri.getHost())) {
                     String path = uri.getPath();
                     if (path != null && path.startsWith("/www/")) {
@@ -82,7 +101,7 @@ public class MainActivity extends Activity {
                             String mime = guessMimeType(assetPath);
                             String encoding = isBinaryMime(mime) ? null : "UTF-8";
                             Map<String, String> headers = new HashMap<>();
-                            headers.put("Access-Control-Allow-Origin", "https://" + VIRTUAL_HOST);
+                            headers.put("Access-Control-Allow-Origin", "*");
                             headers.put("Cache-Control", "no-cache");
                             return new WebResourceResponse(mime, encoding, 200, "OK", headers, is);
                         } catch (IOException ignored) {
@@ -94,13 +113,33 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request != null && request.isForMainFrame()) {
+                    CharSequence desc = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && error != null)
+                            ? error.getDescription() : "Load error";
+                    showFallbackError("Gagal memuat game:\n" + desc);
+                }
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                Uri uri = request.getUrl();
+                Uri uri = request != null ? request.getUrl() : null;
                 return uri == null || !VIRTUAL_HOST.equals(uri.getHost());
             }
         });
 
         webView.loadUrl("https://" + VIRTUAL_HOST + "/www/index.html");
+    }
+
+    private void showFallbackError(String message) {
+        TextView tv = new TextView(this);
+        tv.setBackgroundColor(Color.parseColor("#0e1424"));
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(16f);
+        tv.setPadding(48, 96, 48, 48);
+        tv.setGravity(Gravity.CENTER);
+        tv.setText(message);
+        setContentView(tv);
     }
 
     private boolean isBinaryMime(String mime) {
@@ -127,31 +166,33 @@ public class MainActivity extends Activity {
     }
 
     private void hideSystemBars() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            getWindow().setDecorFitsSystemWindows(false);
-            WindowInsetsController controller = getWindow().getInsetsController();
-            if (controller != null) {
-                controller.hide(WindowInsets.Type.systemBars());
-                controller.setSystemBarsBehavior(
-                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowInsetsController controller = getWindow().getInsetsController();
+                if (controller != null) {
+                    controller.hide(WindowInsets.Type.systemBars());
+                    controller.setSystemBarsBehavior(
+                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    );
+                }
+            } else {
+                getWindow().getDecorView().setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_FULLSCREEN
                 );
             }
-        } else {
-            getWindow().getDecorView().setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_FULLSCREEN
-            );
+        } catch (Throwable ignored) {
         }
     }
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) {
+        if (hasFocus && webView != null) {
             hideSystemBars();
         }
     }
@@ -160,8 +201,11 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         if (webView != null) {
-            webView.onPause();
-            webView.pauseTimers();
+            try {
+                webView.onPause();
+                webView.pauseTimers();
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -169,16 +213,22 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (webView != null) {
-            webView.onResume();
-            webView.resumeTimers();
+            try {
+                webView.onResume();
+                webView.resumeTimers();
+            } catch (Throwable ignored) {
+            }
+            hideSystemBars();
         }
-        hideSystemBars();
     }
 
     @Override
     protected void onDestroy() {
         if (webView != null) {
-            webView.destroy();
+            try {
+                webView.destroy();
+            } catch (Throwable ignored) {
+            }
             webView = null;
         }
         super.onDestroy();
@@ -209,7 +259,7 @@ public class MainActivity extends Activity {
                         vibrator.vibrate(clamped);
                     }
                 }
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
             }
         }
     }

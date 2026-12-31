@@ -32,8 +32,8 @@ echo "[3/6] Linking APK and generating R.java..."
   -A "$APP_DIR/assets" \
   --min-sdk-version 24 \
   --target-sdk-version 35 \
-  --version-code 1 \
-  --version-name "1.0.0" \
+  --version-code 2 \
+  --version-name "1.0.1" \
   -0 glb \
   --auto-add-overlay \
   "$BUILD_DIR/res_compiled/resources.zip"
@@ -65,6 +65,9 @@ if [ ! -f "$KEYSTORE" ]; then
 fi
 
 "$APKSIGNER" sign \
+  --v1-signing-enabled true \
+  --v2-signing-enabled true \
+  --v3-signing-enabled true \
   --ks "$KEYSTORE" \
   --ks-pass pass:android \
   --ks-key-alias androiddebugkey \

@@ -1,5 +1,5 @@
-import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as THREE from '../assets/vendor/three.module.min.js';
+import { GLTFLoader } from '../assets/vendor/loaders/GLTFLoader.js';
 import { SoundEngine } from './audio.js';
 
 // ---------------------------------------------------------------------------
